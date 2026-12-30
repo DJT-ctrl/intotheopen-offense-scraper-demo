@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -287,12 +288,20 @@ def scrape_sec(
     limit: int = 10,
     scan_pool: int = 25,
     delay: float = REQUEST_DELAY_SECONDS,
+    proxy_url: str | None = None,
     client: httpx.Client | None = None,
 ) -> list[dict[str, Any]]:
     """Scan recent SEC Litigation Releases and return top `limit` prioritizing social-media offences."""
     owns_client = client is None
     if client is None:
-        client = httpx.Client(headers=HEADERS, follow_redirects=True, timeout=25.0)
+        client_kwargs: dict[str, Any] = {
+            "headers": HEADERS,
+            "follow_redirects": True,
+            "timeout": 25.0,
+        }
+        if proxy_url:
+            client_kwargs["proxy"] = proxy_url
+        client = httpx.Client(**client_kwargs)
 
     candidates: list[dict[str, Any]] = []
     try:
@@ -360,6 +369,12 @@ def main() -> None:
         help=f"Seconds between requests (default: {REQUEST_DELAY_SECONDS}).",
     )
     parser.add_argument(
+        "--proxy",
+        type=str,
+        default=os.environ.get("PROXY_URL") or None,
+        help="Optional proxy URL (HTTP/HTTPS/SOCKS5), defaults to $PROXY_URL.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("output/sec_social.json"),
@@ -367,7 +382,12 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    records = scrape_sec(limit=args.limit, scan_pool=args.scan_pool, delay=args.delay)
+    records = scrape_sec(
+        limit=args.limit,
+        scan_pool=args.scan_pool,
+        delay=args.delay,
+        proxy_url=args.proxy,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"[SEC] Saved {len(records)} records to {args.output}")

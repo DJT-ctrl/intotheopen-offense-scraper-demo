@@ -1,15 +1,17 @@
-"""Run the Phase 1 MVP Social-Media Financial Offense Scraper and write JSON + CSV outputs."""
+"""Run the Phase 1 MVP Social-Media Financial Offense Scraper (ASA + FCA + SEC)."""
 
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
 
 from scrape_asa import extract_social_mentions, scrape_asa
+from scrape_fca import scrape_fca
 from scrape_sec import scrape_sec
 
 FIELDNAMES = (
@@ -109,11 +111,18 @@ def write_outputs(records: list[dict[str, Any]], output_dir: Path) -> tuple[Path
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run social-media-focused ASA + SEC Phase 1 MVP scraper.")
-    parser.add_argument("--asa-limit", type=int, default=40, help="Max ASA social-media Finance rulings (default: 40).")
+    parser = argparse.ArgumentParser(description="Run ASA + FCA + SEC Phase 1 MVP scraper.")
+    parser.add_argument("--asa-limit", type=int, default=30, help="Max ASA social-media Finance rulings (default: 30).")
+    parser.add_argument("--fca-limit", type=int, default=10, help="Max FCA warning notices via OpenSanctions (default: 10).")
     parser.add_argument("--sec-limit", type=int, default=10, help="Max SEC releases prioritizing social mentions (default: 10).")
     parser.add_argument("--sec-scan-pool", type=int, default=25, help="Recent SEC releases to scan for social mentions (default: 25).")
     parser.add_argument("--delay", type=float, default=1.5, help="Delay between HTTP requests in seconds.")
+    parser.add_argument(
+        "--proxy",
+        type=str,
+        default=os.environ.get("PROXY_URL") or None,
+        help="Optional proxy URL (HTTP/HTTPS/SOCKS5), defaults to $PROXY_URL.",
+    )
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -122,12 +131,23 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    started = time.monotonic()
-    asa_records = scrape_asa(limit=args.asa_limit, delay=args.delay, social_only=True)
-    sec_records = scrape_sec(limit=args.sec_limit, scan_pool=args.sec_scan_pool, delay=args.delay)
+    if args.proxy:
+        print("[MVP] Proxy routing enabled.")
+    else:
+        print("[MVP] No proxy configured (running direct with polite rate limiting). Set --proxy or PROXY_URL to route via a proxy.")
 
-    cap = args.asa_limit + args.sec_limit
-    merged, duplicates = merge_and_dedupe(asa_records + sec_records, cap=cap)
+    started = time.monotonic()
+    asa_records = scrape_asa(limit=args.asa_limit, delay=args.delay, social_only=True, proxy_url=args.proxy)
+    fca_records = scrape_fca(limit=args.fca_limit, proxy_url=args.proxy)
+    sec_records = scrape_sec(
+        limit=args.sec_limit,
+        scan_pool=args.sec_scan_pool,
+        delay=args.delay,
+        proxy_url=args.proxy,
+    )
+
+    cap = args.asa_limit + args.fca_limit + args.sec_limit
+    merged, duplicates = merge_and_dedupe(asa_records + fca_records + sec_records, cap=cap)
     json_path, csv_path = write_outputs(merged, args.output_dir)
 
     elapsed = time.monotonic() - started
@@ -137,10 +157,12 @@ def main() -> None:
     with_copy = sum(1 for r in merged if r["offending_post_copy"])
     with_handle = sum(1 for r in merged if r["social_handles"])
     asa_final = sum(1 for r in merged if r["source"] == "asa_ruling")
+    fca_final = sum(1 for r in merged if r["source"] == "fca_warning")
     sec_final = sum(1 for r in merged if r["source"] == "sec_litigation")
 
     print("\n=== Phase 1 Social-Media Offense MVP Summary ===")
     print(f"ASA social records:     {asa_final}")
+    print(f"FCA warning records:    {fca_final}")
     print(f"SEC records:            {sec_final}")
     print(f"Duplicates dropped:     {duplicates}")
     print(f"Total records saved:    {len(merged)}")

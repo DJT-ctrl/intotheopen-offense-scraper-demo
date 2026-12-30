@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import time
 from datetime import date, datetime, timedelta
@@ -340,12 +341,20 @@ def scrape_asa(
     limit: int = 40,
     delay: float = REQUEST_DELAY_SECONDS,
     social_only: bool = True,
+    proxy_url: str | None = None,
     client: httpx.Client | None = None,
 ) -> list[dict[str, Any]]:
     """Scrape recent UK ASA social-media Financial products & services rulings."""
     owns_client = client is None
     if client is None:
-        client = httpx.Client(headers=HEADERS, follow_redirects=True, timeout=25.0)
+        client_kwargs: dict[str, Any] = {
+            "headers": HEADERS,
+            "follow_redirects": True,
+            "timeout": 25.0,
+        }
+        if proxy_url:
+            client_kwargs["proxy"] = proxy_url
+        client = httpx.Client(**client_kwargs)
 
     records: list[dict[str, Any]] = []
     try:
@@ -419,6 +428,12 @@ def main() -> None:
         help="Disable social-media media_type filtering and fetch all Finance rulings.",
     )
     parser.add_argument(
+        "--proxy",
+        type=str,
+        default=os.environ.get("PROXY_URL") or None,
+        help="Optional proxy URL (HTTP/HTTPS/SOCKS5), defaults to $PROXY_URL.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("output/asa_social.json"),
@@ -426,7 +441,12 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    records = scrape_asa(limit=args.limit, delay=args.delay, social_only=not args.all_media)
+    records = scrape_asa(
+        limit=args.limit,
+        delay=args.delay,
+        social_only=not args.all_media,
+        proxy_url=args.proxy,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"[ASA] Saved {len(records)} records to {args.output}")

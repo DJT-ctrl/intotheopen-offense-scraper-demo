@@ -1,0 +1,47 @@
+name: Run Financial Offense Scraper Demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      asa_limit:
+        description: "Max UK ASA social-media Finance rulings"
+        required: false
+        default: "30"
+      fca_limit:
+        description: "Max UK FCA warning notices (OpenSanctions)"
+        required: false
+        default: "10"
+      sec_limit:
+        description: "Max US SEC litigation releases"
+        required: false
+        default: "10"
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run scraper on GitHub runner IP (optional PROXY_URL secret)
+        env:
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+        run: |
+          python run_mvp.py \
+            --asa-limit "${{ inputs.asa_limit }}" \
+            --fca-limit "${{ inputs.fca_limit }}" \
+            --sec-limit "${{ inputs.sec_limit }}"
+
+      - name: Upload CSV and JSON artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: offenses-50
+          path: |
+            output/offenses_50.csv
+            output/offenses_50.json
